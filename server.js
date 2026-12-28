@@ -69,7 +69,7 @@ function calculateFinalRisk(t) {
   else if (finalScore <= 60) { riskLevel = "MEDIUM"; action = "OTP_REQUIRED"; } 
   else { 
     riskLevel = finalScore > 85 ? "CRITICAL" : "HIGH"; 
-    action = "EKYC_REQUIRED";
+    action = "EKYC_REQUIRED"; 
   }
 
   return {
@@ -100,25 +100,27 @@ app.post("/api/transactions/initiate", (req, res) => {
     createdAt: now.toISOString()
   };
 
-  // Add this after you create the transaction object and calculate risk:
-database.saveTransaction(transaction, (err, id) => {
-  if (!err) {
+  const risk = calculateFinalRisk(transaction);
+  
+  Object.assign(transaction, risk);
+  transaction.reference = `TX-${transaction.id}`;
+  transaction.status = risk.action;
+  transactions.unshift(transaction);
+
+  database.saveTransaction(transaction, (err) => {
+    if (err) {
+      console.error('❌ Error saving transaction:', err.message);
+      return res.status(500).json({ error: "Failed to save transaction" });
+    }
+
     database.saveAuditLog(
       'Transaction analyzed',
       `${transaction.reference} · ₹${transaction.amount} · Score ${transaction.riskScore}`,
       transaction.riskLevel === 'CRITICAL' ? 'danger' : 'info'
     );
-  }
-});
 
-
-  const risk = calculateFinalRisk(transaction);
-  
-  Object.assign(transaction, risk);
-  transaction.status = risk.action;
-  transactions.unshift(transaction);
-
-  res.json({ transaction, risk });
+    res.json({ transaction, risk });
+  });
 });
 
 app.post("/api/transactions/:id/verify", (req, res) => {
